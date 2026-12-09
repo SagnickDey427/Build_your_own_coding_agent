@@ -1,3 +1,13 @@
+/*
+This function is thr UI component for the command scroll box that'll open when user types /... , The params :
+query - the string to match commands and filter out 
+selectedIndex - currently selected command to show it visually diferent , if user presses something like down key , it shoulf change
+scrollRef - If there are more commands that can be  visible at a time , so when user scrolls down , the scrollbox also should scroll down with it , to keep the selecctedindex within visual box.
+onSelect - Callback to update the selectedindex command
+onExecute - callback to execute the selected command.
+*/
+
+
 import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 import { getFilteredCommands } from "./filter-commands";
 import { COMMANDS } from "./command-menu";

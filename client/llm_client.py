@@ -2,8 +2,9 @@
 # Client is the communication interface that handles comm with openrouter apis via http req-resp. 
 # Streaming for text output ( code gen, summary of files etc.) non-streaming for tool calls, func callsprocessing structured output 
 # Making this async , we allow our coding agent to be able to process other tasks while waiting for response to arrive.
+import asyncio
 import os
-from openai import AsyncOpenAI
+from openai import APIConnectionError, APIError, AsyncOpenAI, RateLimitError
 from typing import Any, AsyncGenerator
 from client.response import EventType, StreamEvent, TextDelta, TokenUsage
 from pathlib import Path
@@ -19,6 +20,7 @@ load_dotenv(BASE_DIR / ".env")
 class LLMClient:
     def __init__(self)-> None:
         self._client : AsyncOpenAI | None = None
+        self._max_attempts : int = 3 # Hard-coded for now
     def get_client(self)->AsyncOpenAI:
         if self._client is None:
             self._client = AsyncOpenAI(
@@ -41,13 +43,45 @@ class LLMClient:
             "messages":messages,
             "stream":stream
         }
-        if stream:
-            async for event in self._stream_response(client, kwargs):
-                yield event
-        else:
-            event = await self._non_stream_response(client, kwargs)
-            yield event
-        return
+        for attempts in range(self._max_attempts+1): # To imitate the retrying mechanism 
+            try:
+                if stream:
+                    async for event in self._stream_response(client, kwargs):
+                        yield event
+                else:
+                    event = await self._non_stream_response(client, kwargs)
+                    yield event
+                return
+            except RateLimitError as e: # If we encounter rate limit error
+                if attempts < self._max_attempts: # Still attempts left
+                    wait_time  = attempts**2 # Exponential backoff time
+                    await asyncio.sleep(wait_time) 
+                else:
+                    yield StreamEvent(
+                        type=EventType.ERROR,
+                        error=f"rate limit exceeded: {e}"
+                    )
+                    return # We don't want to proceed further , so end here 
+            except APIConnectionError as e:
+                if attempts < self._max_attempts: # Still attempts left
+                    wait_time  = attempts**2 # Exponential backoff time
+                    await asyncio.sleep(wait_time) 
+                else:
+                    yield StreamEvent(
+                        type=EventType.ERROR,
+                        error=f"API connection error: {e}"
+                    )
+                    return
+            except APIError as e:
+                if attempts < self._max_attempts: # Still attempts left
+                    wait_time  = attempts**2 # Exponential backoff time
+                    await asyncio.sleep(wait_time) 
+                else:
+                    yield StreamEvent(
+                        type=EventType.ERROR,
+                        error=f"API Error: {e}"
+                    )
+                    return
     
     
     async def _non_stream_response(self, client:AsyncOpenAI, kwargs:dict[str,Any])->StreamEvent:

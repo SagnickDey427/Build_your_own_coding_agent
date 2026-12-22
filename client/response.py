@@ -17,7 +17,7 @@ class TextDelta:
     
 # Defines what type of response is it 
 @dataclass
-class EventType(str,Enum):
+class StreamEventType(str,Enum):
     TEXT_DELTA = "text_delta" # normal text gen
     MESSAGE_COMPLETE = "message_complete" # Message completion signal
     ERROR = "error" # Error signal
@@ -42,8 +42,29 @@ class TokenUsage:
 # The final response type definition combining above two.
 @dataclass
 class StreamEvent:
-    type:EventType # The type fo resp
+    type:StreamEventType # The type fo resp
     text_delta:TextDelta | None = None # the delta associated with it , if any
     error: str | None = None
     finish_reason: str| None = None
     usage: TokenUsage | None = None # Sometimes llm might not even return token usage
+    
+    @classmethod
+    def event_error(cls, error:str)->StreamEvent:
+        return cls(
+            type=StreamEventType.ERROR,
+            error= error
+        )
+    @classmethod
+    def event_message_complete(cls, finish_reason:str, usage:TokenUsage|None,text_delta:TextDelta|None= None)->StreamEvent:
+        return cls(
+            type=StreamEventType.MESSAGE_COMPLETE,
+            text_delta= text_delta,
+            finish_reason= finish_reason,
+            usage=usage
+        )
+    @classmethod
+    def event_text_delta(cls,text_delta:TextDelta|None)->StreamEvent:
+        return cls(
+            type=StreamEventType.TEXT_DELTA,
+            text_delta= text_delta,
+        )

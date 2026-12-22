@@ -6,7 +6,7 @@ import asyncio
 import os
 from openai import APIConnectionError, APIError, AsyncOpenAI, RateLimitError
 from typing import Any, AsyncGenerator
-from client.response import EventType, StreamEvent, TextDelta, TokenUsage
+from client.response import StreamEventType, StreamEvent, TextDelta, TokenUsage
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -57,30 +57,21 @@ class LLMClient:
                     wait_time  = attempts**2 # Exponential backoff time
                     await asyncio.sleep(wait_time) 
                 else:
-                    yield StreamEvent(
-                        type=EventType.ERROR,
-                        error=f"rate limit exceeded: {e}"
-                    )
+                    yield StreamEvent.event_error(error=f"Rate limit exceeded: {e}")
                     return # We don't want to proceed further , so end here 
             except APIConnectionError as e:
                 if attempts < self._max_attempts: # Still attempts left
                     wait_time  = attempts**2 # Exponential backoff time
                     await asyncio.sleep(wait_time) 
                 else:
-                    yield StreamEvent(
-                        type=EventType.ERROR,
-                        error=f"API connection error: {e}"
-                    )
+                    yield StreamEvent.event_error(error=f"API Connection Error: {e}")
                     return
             except APIError as e:
                 if attempts < self._max_attempts: # Still attempts left
                     wait_time  = attempts**2 # Exponential backoff time
                     await asyncio.sleep(wait_time) 
                 else:
-                    yield StreamEvent(
-                        type=EventType.ERROR,
-                        error=f"API Error: {e}"
-                    )
+                    yield StreamEvent.event_error(error=f"API Error: {e}")
                     return
     
     
@@ -101,12 +92,7 @@ class LLMClient:
             )
         else : 
             usage = None
-        return StreamEvent(
-            type=EventType.MESSAGE_COMPLETE,
-            text_delta=text_delta,
-            finish_reason=choice.finish_reason,
-            usage=usage
-        )
+        return StreamEvent.event_message_complete(finish_reason=choice.finish_reason, usage=usage, text_delta=text_delta)
     
     
     async def _stream_response(self,client:AsyncOpenAI, kwargs:dict[str,Any])->AsyncGenerator[StreamEvent,None]:
@@ -129,10 +115,7 @@ class LLMClient:
             if choice.finish_reason:
                 finish_reason = choice.finish_reason
             if delta.content: # filters out chunks with no content or content='' 
-                yield StreamEvent(type=EventType.TEXT_DELTA,text_delta=TextDelta(content=delta.content)) #No usage for non-final chunks
-                
-        yield StreamEvent(  # The final chunk , it doesn't contain any content so no delta
-            type=EventType.MESSAGE_COMPLETE,
-            finish_reason=finish_reason,
-            usage=usage
-        )
+                yield StreamEvent.event_text_delta(TextDelta(content=delta.content)) #No usage for non-final chunks
+             
+        # The final chunk , it doesn't contain any content so no delta
+        yield StreamEvent.event_message_complete(finish_reason=finish_reason, usage=usage)
